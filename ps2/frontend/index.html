@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AuthentiScan</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            authbg: '#0b1120',
+            authcard: '#111827',
+            authborder: '#1f2937',
+            authcyan: '#0ea5e9',
+            authred: '#ef4444',
+            authyellow: '#facc15'
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    :root { --fade-bg: #f8fafc; } 
+    .dark { --fade-bg: #0b1120; } 
+
+    body { background-color: var(--fade-bg); }
+
+    /* Sentence Fade-Up Animation */
+    .sentence-wrapper { 
+      position: relative; 
+      display: inline; 
+      cursor: default; 
+      opacity: 0;
+      transform: translateY(15px);
+      transition: opacity 0.4s ease-out, transform 0.4s ease-out;
+    }
+    .sentence-wrapper.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    
+    .sentence-highlight {
+      border-radius: 0.25rem;
+      padding: 0 0.25rem;
+      transition: all 0.6s ease-in-out;
+      background-color: transparent;
+    }
+    
+    /* Suspicion Levels */
+    .suspicion-medium.highlighted {
+      background-color: rgba(250, 204, 21, 0.2);
+      color: #ca8a04;
+      box-shadow: 0 0 8px rgba(250, 204, 21, 0.3);
+    }
+    .dark .suspicion-medium.highlighted { color: #fde047; }
+    
+    .suspicion-high.highlighted {
+      background-color: rgba(239, 68, 68, 0.2); 
+      color: #b91c1c;
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.3);
+    }
+    .dark .suspicion-high.highlighted { color: #fca5a5; }
+
+    /* General Tooltip */
+    .author-tooltip {
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      background: #1e293b;
+      color: white;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .sentence-wrapper.highlighted:hover .author-tooltip {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    /* Timeline Specific Tooltips */
+    .timeline-segment { position: relative; cursor: default; } /* Changed from crosshair to default */
+    .timeline-tooltip {
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      transform: translate(-50%, 5px);
+      white-space: nowrap;
+      background: #1e293b;
+      padding: 6px 12px;
+      border: 1px solid #475569;
+      border-radius: 4px;
+      font-size: 12px;
+      color: #e2e8f0;
+      text-align: center;
+      margin-bottom: 8px;
+      z-index: 20;
+      pointer-events: none;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+    }
+    .timeline-segment:hover .timeline-tooltip {
+      visibility: visible;
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Expand/Collapse */
+    #paragraph-container {
+      max-height: 220px;
+      overflow: hidden;
+      position: relative;
+      transition: max-height 0.8s ease-in-out;
+    }
+    #paragraph-container.expanded { max-height: 1500px; }
+    
+    .fade-out-mask {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 6rem;
+      background: linear-gradient(to top, var(--fade-bg), transparent);
+      pointer-events: none;
+      transition: opacity 0.5s;
+    }
+    #paragraph-container.expanded .fade-out-mask { opacity: 0; }
+  </style>
+</head>
+<body class="text-slate-900 dark:text-slate-200 transition-colors duration-500 min-h-screen">
+
+  <header class="px-6 py-4 flex justify-between items-center border-b border-slate-200 dark:border-authborder bg-white/50 dark:bg-authbg/50 backdrop-blur-md sticky top-0 z-50">
+    <div class="flex items-center gap-4">
+      <h1 class="text-xl font-bold tracking-tight">
+        <span class="text-authcyan">Authenti</span>Scan
+      </h1>
+      <div id="nav-file-info" class="hidden items-center gap-4">
+        <span class="w-px h-6 bg-slate-300 dark:bg-slate-700"></span>
+        <span class="text-sm opacity-70 truncate max-w-[200px]" id="display-filename">document.pdf</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-6">
+      <div id="nav-score" class="hidden text-lg font-semibold">
+        Integrity Score: <span class="text-authred" id="nav-score-display">68%</span>
+      </div>
+      <button id="btn-download" onclick="downloadReport()" class="hidden px-4 py-2 bg-authcyan/10 text-authcyan border border-authcyan hover:bg-authcyan hover:text-white rounded-lg text-sm font-bold transition-colors items-center gap-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+        Download Report
+      </button>
+      <button onclick="toggleTheme()" class="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors text-xl">
+        <span id="theme-icon">🌙</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-6 py-12 relative">
+    
+    <div id="page-1" class="flex flex-col items-center justify-center mt-20 transition-opacity duration-500">
+      <div class="text-center mb-10">
+        <h2 class="text-4xl font-bold mb-3 dark:text-white">Upload Research Paper</h2>
+        <p class="opacity-70 text-lg">Detect writing inconsistencies and stitched content</p>
+      </div>
+
+      <div class="w-full max-w-2xl flex flex-col items-center">
+        <div id="upload-box" onclick="handleFileSelect()" class="w-full p-16 flex flex-col items-center justify-center border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl cursor-pointer transition-all hover:border-authcyan hover:bg-authcyan/5">
+          
+          <div id="upload-default" class="flex flex-col items-center pointer-events-none">
+            <svg class="w-16 h-16 text-authcyan mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+            </svg>
+            <p class="text-xl font-medium mb-2 dark:text-white">Drag & drop PDF or click to upload</p>
+            <p class="text-sm opacity-60">Supports .pdf, .docx, .txt</p>
+          </div>
+
+          <div id="file-selected-state" class="hidden flex-col items-center pointer-events-none">
+            <svg class="w-16 h-16 text-green-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <p class="text-xl font-medium mb-2 dark:text-white">File Ready</p>
+            <p id="display-selected-file" class="text-sm text-authcyan font-mono bg-authcyan/10 px-3 py-1 rounded">document.pdf</p>
+          </div>
+
+          <div id="upload-loading" class="hidden flex-col items-center pointer-events-none">
+            <div class="w-12 h-12 border-4 border-authcyan border-t-transparent rounded-full animate-spin mb-4"></div>
+            <p class="font-medium animate-pulse text-authcyan" id="loading-text">Analyzing forensics & style clusters...</p>
+          </div>
+
+        </div>
+
+        <button id="btn-submit" onclick="handleSubmit()" class="hidden mt-8 px-8 py-3 bg-authcyan hover:bg-cyan-500 text-white rounded-full font-bold shadow-lg shadow-cyan-500/30 transition-all transform hover:scale-105">
+          Submit & Scan Document
+        </button>
+      </div>
+    </div>
+
+    <div id="page-2" class="hidden flex-col gap-12 mt-4 opacity-0 transition-opacity duration-700">
+      
+      <div class="flex flex-col lg:flex-row gap-8">
+        <div class="lg:w-[60%] flex flex-col">
+          <h3 class="text-sm font-bold uppercase tracking-wider opacity-50 mb-4">Primary Paragraph Display</h3>
+          
+          <div class="relative bg-white dark:bg-authcard border border-slate-200 dark:border-authborder p-6 rounded-2xl shadow-sm">
+            <div id="paragraph-container" class="text-lg leading-relaxed dark:text-slate-300">
+              <div class="fade-out-mask"></div>
+            </div>
+            <div class="flex justify-center w-full mt-2 relative z-10">
+              <button id="btn-view-more" onclick="toggleExpand()" class="px-6 py-2 border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-authcard hover:border-authcyan dark:hover:border-authcyan rounded-full font-medium text-sm transition-colors shadow-md">
+                View Full Text
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:w-[40%]">
+          <h3 class="text-sm font-bold uppercase tracking-wider opacity-50 mb-4">Analysis Panel</h3>
+          <div class="bg-white dark:bg-authcard rounded-2xl p-8 shadow-xl shadow-slate-200/20 dark:shadow-none border border-slate-100 dark:border-authborder">
+            <div class="flex flex-col gap-6">
+              <div class="flex justify-between items-center">
+                <span class="text-lg opacity-80">Integrity Score</span>
+                <span class="text-2xl font-bold text-authred" id="score-display">68%</span>
+              </div>
+              <div class="h-px w-full bg-slate-100 dark:bg-slate-800"></div>
+              <div class="flex justify-between items-center">
+                <span class="text-lg opacity-80">Authors Detected</span>
+                <div class="text-right">
+                  <span class="text-xl font-bold" id="clusters-display">3 Clusters</span>
+                  <p class="text-xs text-authred font-semibold" id="clusters-sub-display">Likely Multiple Authors</p>
+                </div>
+              </div>
+              <div class="h-px w-full bg-slate-100 dark:bg-slate-800"></div>
+              <div class="flex justify-between items-center">
+                <span class="text-lg opacity-80">Most Stitched Section</span>
+                <span class="text-xl font-bold" id="stitched-display">Paragraphs 4-6</span>
+              </div>
+              <div class="h-px w-full bg-slate-100 dark:bg-slate-800"></div>
+              <div class="flex justify-between items-center">
+                <span class="text-lg opacity-80">Confidence Level</span>
+                <span class="text-xl font-bold text-green-500" id="confidence-display">High (92%)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-authcard border border-slate-200 dark:border-authborder rounded-2xl p-6 shadow-sm">
+        <h3 class="text-lg font-bold dark:text-white mb-6 flex items-center gap-2">
+          <svg class="w-5 h-5 text-authcyan" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+          Style Clusters <span class="text-sm font-normal text-slate-500">— authorial fingerprints across the document timeline</span>
+        </h3>
+        
+        <div class="w-full h-12 flex mb-2 rounded-lg overflow-hidden shadow-inner bg-slate-800" id="timeline-container">
+          <!-- Timeline will be generated dynamically -->
+        </div>
+        <div class="flex justify-between text-xs text-slate-500 font-mono mb-6 px-1">
+          <span>start</span><span>document timeline</span><span>end</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="p-4 rounded-xl border border-authcyan/30 bg-authcyan/5">
+            <div class="flex justify-between items-center mb-2">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded bg-authcyan text-white flex items-center justify-center font-bold">A</div>
+                <h4 class="font-bold dark:text-white">Author A</h4>
+              </div>
+              <span class="text-xs text-slate-500 font-bold" id="author-a-count">0 ¶</span>
+            </div>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Primary author. Balanced syntax, moderate vocabulary.</p>
+          </div>
+          <div class="p-4 rounded-xl border border-authred/30 bg-authred/5">
+            <div class="flex justify-between items-center mb-2">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded bg-authred text-white flex items-center justify-center font-bold">B</div>
+                <h4 class="font-bold dark:text-white">Author B</h4>
+              </div>
+              <span class="text-xs text-slate-500 font-bold" id="author-b-count">0 ¶</span>
+            </div>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Distinct register. Potential structural deviation.</p>
+          </div>
+          <div class="p-4 rounded-xl border border-authyellow/30 bg-authyellow/5">
+            <div class="flex justify-between items-center mb-2">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded bg-authyellow text-black flex items-center justify-center font-bold">C</div>
+                <h4 class="font-bold dark:text-white">Author C</h4>
+              </div>
+              <span class="text-xs text-slate-500 font-bold" id="author-c-count">0 ¶</span>
+            </div>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Mild deviation / Boilerplate / Acknowledgments.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // --- STATE & DATA ---
+    let isDark = false;
+    let isExpanded = false;
+    let selectedFile = null;
+    let uploadFileObj = null;
+    let PARAGRAPH_DATA = [];
+    let reportData = null;
+
+    // --- DRAG AND DROP SETUP ---
+    document.addEventListener("DOMContentLoaded", () => {
+       const dropZone = document.getElementById('upload-box');
+       
+       dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropZone.classList.add('border-authcyan', 'bg-authcyan/5');
+       });
+
+       dropZone.addEventListener('dragleave', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-authcyan', 'bg-authcyan/5');
+       });
+
+       dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-authcyan', 'bg-authcyan/5');
+          
+          if(e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+             uploadFileObj = e.dataTransfer.files[0];
+             if (uploadFileObj.name.toLowerCase().endsWith('.pdf')) {
+                 selectedFile = uploadFileObj.name;
+                 document.getElementById('display-selected-file').textContent = selectedFile;
+                 document.getElementById('display-filename').textContent = selectedFile;
+
+                 document.getElementById('upload-default').classList.add('hidden');
+                 document.getElementById('file-selected-state').classList.remove('hidden');
+                 document.getElementById('file-selected-state').classList.add('flex');
+                 document.getElementById('btn-submit').classList.remove('hidden');
+             } else {
+                 alert("Please upload a PDF file.");
+                 uploadFileObj = null;
+             }
+          }
+       });
+    });
+
+    // --- THEME TOGGLE ---
+    function toggleTheme() {
+      const html = document.documentElement;
+      isDark = !isDark;
+      if (isDark) {
+        html.classList.add('dark');
+        document.getElementById('theme-icon').textContent = '🌞';
+      } else {
+        html.classList.remove('dark');
+        document.getElementById('theme-icon').textContent = '🌙';
+      }
+    }
+
+    // --- UPLOAD & SUBMIT LOGIC ---
+    function handleFileSelect() {
+      if(uploadFileObj) return; // Prevent double trigger
+      
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.pdf';
+      input.onchange = (e) => {
+        if(e.target.files.length === 0) return;
+        uploadFileObj = e.target.files[0];
+        selectedFile = uploadFileObj.name;
+        
+        document.getElementById('display-selected-file').textContent = selectedFile;
+        document.getElementById('display-filename').textContent = selectedFile;
+
+        // Update UI to show file is selected
+        document.getElementById('upload-default').classList.add('hidden');
+        document.getElementById('file-selected-state').classList.remove('hidden');
+        document.getElementById('file-selected-state').classList.add('flex');
+        
+        // Show Submit Button
+        document.getElementById('btn-submit').classList.remove('hidden');
+      };
+      input.click();
+    }
+
+    async function handleSubmit() {
+      if(!uploadFileObj) return;
+      const uploadBox = document.getElementById('upload-box');
+      
+      // Hide submit button & file state, show loader
+      document.getElementById('btn-submit').classList.add('hidden');
+      document.getElementById('file-selected-state').classList.add('hidden');
+      document.getElementById('upload-loading').classList.remove('hidden');
+      document.getElementById('upload-loading').classList.add('flex');
+      
+      uploadBox.classList.add('border-authcyan', 'bg-authcyan/5');
+      uploadBox.onclick = null; // disable clicking
+
+      const formData = new FormData();
+      formData.append("file", uploadFileObj);
+
+      try {
+        const response = await fetch('/analyze', {
+          method: 'POST',
+          body: formData
+        });
+        
+        if (!response.ok) {
+           const err = await response.json();
+           throw new Error(err.detail || "Analysis failed");
+        }
+        
+        const data = await response.json();
+        reportData = data;
+        
+        // Process data into PARAGRAPH_DATA
+        PARAGRAPH_DATA = data.chunks.map((chunk, index) => {
+           let suspicion = "low";
+           let author = "Author A";
+           if (chunk.is_suspicious) {
+              if (chunk.avg_similarity < 0.4) {
+                 suspicion = "high";
+                 author = "Author B";
+              } else {
+                 suspicion = "medium";
+                 author = "Author C";
+              }
+           }
+           
+           return {
+              id: index + 1,
+              text: chunk.full_text + " ",
+              suspicion: suspicion,
+              author: author
+           };
+        });
+
+        // Update UI panels with data
+        updateAnalysisPanel(data);
+        updateTimeline(data, PARAGRAPH_DATA);
+        
+        transitionToPage2();
+      } catch (err) {
+        alert("Error: " + err.message);
+        // Reset state
+        document.getElementById('upload-loading').classList.add('hidden');
+        document.getElementById('upload-loading').classList.remove('flex');
+        document.getElementById('file-selected-state').classList.remove('hidden');
+        document.getElementById('file-selected-state').classList.add('flex');
+        document.getElementById('btn-submit').classList.remove('hidden');
+        uploadBox.onclick = handleFileSelect;
+      }
+    }
+
+    function updateAnalysisPanel(data) {
+      document.getElementById('score-display').textContent = data.integrity_score + "%";
+      document.getElementById('nav-score-display').textContent = data.integrity_score + "%";
+      
+      // Authors detected
+      const hasB = PARAGRAPH_DATA.some(p => p.author === 'Author B');
+      const hasC = PARAGRAPH_DATA.some(p => p.author === 'Author C');
+      let clusters = 1 + (hasB ? 1 : 0) + (hasC ? 1 : 0);
+      document.getElementById('clusters-display').textContent = clusters + " Clusters";
+      
+      const scoreClass = data.integrity_score < 75 ? 'text-authred' : 'text-green-500';
+      document.getElementById('nav-score-display').className = scoreClass;
+      document.getElementById('score-display').className = "text-2xl font-bold " + scoreClass;
+
+      if (clusters > 1) {
+          document.getElementById('clusters-sub-display').textContent = "Likely Multiple Authors";
+          document.getElementById('clusters-sub-display').className = "text-xs text-authred font-semibold";
+      } else {
+          document.getElementById('clusters-sub-display').textContent = "Single Author";
+          document.getElementById('clusters-sub-display').className = "text-xs text-green-500 font-semibold";
+      }
+
+      // Most Stitched Section
+      const suspiciousChunks = PARAGRAPH_DATA.filter(p => p.suspicion !== 'low');
+      if (suspiciousChunks.length > 0) {
+         let ids = suspiciousChunks.map(p => p.id);
+         let displayStr = "Section " + ids[0];
+         if(ids.length > 1) {
+             // simplified grouping display:
+             displayStr = "Sections " + ids.join(", ");
+         }
+         
+         // truncate if too long
+         if (displayStr.length > 20) displayStr = displayStr.substring(0, 17) + "...";
+         document.getElementById('stitched-display').textContent = displayStr;
+      } else {
+         document.getElementById('stitched-display').textContent = "None Flags Detected";
+      }
+
+      // Confidence
+      const conf = data.ai_detection ? data.ai_detection.confidence : "low";
+      const confColors = { high: "text-authred", medium: "text-authyellow", low: "text-green-500" };
+      document.getElementById('confidence-display').textContent = (conf.charAt(0).toUpperCase() + conf.slice(1)) + " AI Likelihood";
+      document.getElementById('confidence-display').className = "text-xl font-bold " + (confColors[conf] || "text-green-500");
+    }
+
+    function updateTimeline(data, paragraphData) {
+      const timelineContainer = document.getElementById('timeline-container');
+      timelineContainer.innerHTML = '';
+      
+      paragraphData.forEach((p, index) => {
+         let bgClass = "bg-authcyan";
+         if (p.suspicion === "high") bgClass = "bg-authred";
+         if (p.suspicion === "medium") bgClass = "bg-authyellow";
+
+         const seg = document.createElement('div');
+         seg.className = `timeline-segment flex-1 ${bgClass} h-full flex items-center justify-center transition-all hover:brightness-125 group`;
+         
+         const textClass = p.suspicion === 'medium' ? 'text-slate-900' : 'text-white/90';
+         
+         let tooltipStyle = '';
+         if (index === 0) tooltipStyle = 'left: 0; transform: translate(0, 5px);';
+         else if (index === paragraphData.length - 1) tooltipStyle = 'right: 0; left: auto; transform: translate(0, 5px);';
+
+         seg.innerHTML = `
+            <span class="text-xs ${textClass} font-bold opacity-0 group-hover:opacity-100 transition-opacity">¶ ${p.id}</span>
+            <div class="timeline-tooltip" style="${tooltipStyle}">Section ${p.id} — ${p.author}</div>
+         `;
+         timelineContainer.appendChild(seg);
+      });
+      
+      const countA = paragraphData.filter(p => p.author === 'Author A').length;
+      const countB = paragraphData.filter(p => p.author === 'Author B').length;
+      const countC = paragraphData.filter(p => p.author === 'Author C').length;
+      
+      document.getElementById('author-a-count').textContent = countA + " ¶";
+      document.getElementById('author-b-count').textContent = countB + " ¶";
+      document.getElementById('author-c-count').textContent = countC + " ¶";
+    }
+
+    // --- NAVIGATION LOGIC ---
+    function transitionToPage2() {
+      const page1 = document.getElementById('page-1');
+      const page2 = document.getElementById('page-2');
+      
+      // Top Nav Updates
+      document.getElementById('nav-file-info').classList.remove('hidden');
+      document.getElementById('nav-file-info').classList.add('flex');
+      document.getElementById('nav-score').classList.remove('hidden');
+      document.getElementById('nav-score').classList.add('block');
+      document.getElementById('btn-download').classList.remove('hidden');
+      document.getElementById('btn-download').classList.add('flex');
+
+      page1.classList.add('opacity-0');
+      setTimeout(() => {
+        page1.classList.add('hidden');
+        page2.classList.remove('hidden');
+        page2.classList.add('flex');
+        
+        setTimeout(() => {
+          page2.classList.remove('opacity-0');
+          startSentenceAnimation();
+        }, 50);
+      }, 500);
+    }
+
+    // --- FAST SENTENCE ANIMATION ---
+    function startSentenceAnimation() {
+      const container = document.getElementById('paragraph-container');
+      container.innerHTML = '<div class="fade-out-mask"></div>';
+
+      let elements = [];
+
+      PARAGRAPH_DATA.forEach((sentenceData) => {
+        const wrapper = document.createElement('span');
+        wrapper.className = `sentence-wrapper`;
+        
+        const highlightSpan = document.createElement('span');
+        highlightSpan.className = `sentence-highlight suspicion-${sentenceData.suspicion}`;
+        highlightSpan.textContent = sentenceData.text;
+        
+        if (sentenceData.suspicion !== 'low') {
+          const tooltip = document.createElement('span');
+          tooltip.className = 'author-tooltip';
+          tooltip.textContent = `Predicted: ${sentenceData.author}`;
+          wrapper.appendChild(tooltip);
+        }
+
+        wrapper.appendChild(highlightSpan);
+        container.insertBefore(wrapper, container.querySelector('.fade-out-mask'));
+        container.insertBefore(document.createTextNode(' '), container.querySelector('.fade-out-mask'));
+        
+        elements.push({ wrapper, highlightSpan, suspicion: sentenceData.suspicion });
+      });
+
+      // Execute Fade Ups Fast (e.g., 200ms between sentences) - max 20 sentences for performance
+      elements.forEach((item, i) => {
+        setTimeout(() => {
+          item.wrapper.classList.add('visible');
+        }, Math.min(i, 20) * 150); // Cap delay for large texts
+      });
+
+      const finishTime = Math.min(elements.length, 20) * 150;
+
+      // Trigger highlight colors shortly after fade in completes
+      setTimeout(() => {
+        elements.forEach((item) => {
+          if (item.suspicion !== 'low') {
+            item.wrapper.classList.add('highlighted');
+            item.highlightSpan.classList.add('highlighted');
+          }
+        });
+      }, finishTime + 200);
+    }
+
+    // --- VIEW MORE LOGIC ---
+    function toggleExpand() {
+      const container = document.getElementById('paragraph-container');
+      const btn = document.getElementById('btn-view-more');
+      isExpanded = !isExpanded;
+      if (isExpanded) {
+        container.classList.add('expanded');
+        btn.textContent = "Show Less Text";
+      } else {
+        container.classList.remove('expanded');
+        btn.textContent = "View Full Text";
+      }
+    }
+
+    // --- DOWNLOAD LOGIC ---
+    function downloadReport() {
+      const timestamp = new Date().toLocaleString();
+      let reportContent = `========================================================\n`;
+      reportContent += `          AUTHENTISCAN FORENSIC INTEGRITY REPORT        \n`;
+      reportContent += `========================================================\n\n`;
+      reportContent += `File Name: ${selectedFile || 'document.pdf'}\n`;
+      reportContent += `Generated: ${timestamp}\n\n`;
+      
+      if (reportData) {
+        reportContent += `[ SUMMARY METRICS ]\n`;
+        reportContent += `- Overall Integrity Score: ${reportData.integrity_score}%\n`;
+        reportContent += `- Suspicious Sections: ${reportData.num_suspicious}\n`;
+        reportContent += `- Consistency Score: ${reportData.consistency_score}\n\n`;
+      }
+
+      reportContent += `[ DETAILED BLOCK ANALYSIS ]\n`;
+      reportContent += `* Note: Suspicious sections indicate potential stitched authorship.\n\n`;
+
+      PARAGRAPH_DATA.forEach((p, index) => {
+        let flag = "OK";
+        if(p.suspicion === "high") flag = "! STRONG ANOMALY !";
+        if(p.suspicion === "medium") flag = "- SLIGHT VARIATION -";
+        
+        reportContent += `Section ${p.id} | Profile: ${p.author} | Status: ${flag}\n`;
+        reportContent += `"${p.text.trim()}"\n\n`;
+      });
+
+      reportContent += `========================================================\n`;
+      reportContent += `End of Report.\n`;
+
+      const blob = new Blob([reportContent], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `AuthentiScan_Report_${Date.now()}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
